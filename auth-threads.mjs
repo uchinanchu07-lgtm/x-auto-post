@@ -27,7 +27,7 @@ dotenv.config({ path: ENV_PATH, override: true });
 
 const REDIRECT_PORT = 3002;
 const REDIRECT_URI = process.env.THREADS_REDIRECT_URI || `http://localhost:${REDIRECT_PORT}/callback`;
-const SCOPES = "threads_basic,threads_content_publish";
+const SCOPES = "threads_basic,threads_content_publish,threads_manage_replies";
 
 function getAppCredentials() {
   const appId = process.env.THREADS_APP_ID;

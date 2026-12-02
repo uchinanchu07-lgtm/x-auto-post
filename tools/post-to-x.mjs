@@ -29,6 +29,9 @@ if (!HANDLE) {
   process.exit(1);
 }
 const THREAD_SEPARATOR = "---";
+// Threads の1投稿の上限。スレッド形式でもこの字数に収まれば、1本にまとめて投稿する。
+// （返信の連鎖には threads_manage_replies 権限が要り、今のアプリ・トークンには無いため）
+const THREADS_MAX_CHARS = 500;
 
 function getClient() {
   const { X_API_KEY, X_API_KEY_SECRET, X_ACCESS_TOKEN, X_ACCESS_TOKEN_SECRET } = process.env;
@@ -159,9 +162,13 @@ async function main() {
               ? row[threadsTextCol]
               : text;
           const threadsParts = parseThreadParts(threadsSource);
-          const isThreadsThread = threadsParts.length > 1;
+          const joinedThreadsText = threadsParts.join("\n\n");
+          const isThreadsThread =
+            threadsParts.length > 1 && [...joinedThreadsText].length > THREADS_MAX_CHARS;
           let threadsPostId;
-          if (isThreadsThread) {
+          if (threadsParts.length > 1 && !isThreadsThread) {
+            threadsPostId = await postSingleToThreads(threadsConfig.userId, threadsConfig.token, joinedThreadsText);
+          } else if (isThreadsThread) {
             threadsPostId = await postThreadChainToThreads(threadsConfig.userId, threadsConfig.token, threadsParts);
           } else {
             threadsPostId = await postSingleToThreads(threadsConfig.userId, threadsConfig.token, threadsSource);
