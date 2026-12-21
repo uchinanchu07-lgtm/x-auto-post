@@ -15,6 +15,7 @@
 
 import { TwitterApi } from "twitter-api-v2";
 import { readSheet, updateRange, SHEET_NAME } from "./lib/sheets.mjs";
+import { buildMediaPayload } from "./lib/x-media.mjs";
 import { postSingleToThreads, postThreadChainToThreads, buildThreadsUrl, getThreadsConfig } from "./lib/threads.mjs";
 import dotenv from "dotenv";
 import { join, dirname } from "path";
@@ -54,15 +55,15 @@ function parseThreadParts(text) {
     .filter((s) => s.length > 0);
 }
 
-async function postSingle(client, text) {
-  const result = await client.v2.tweet(text);
+async function postSingle(client, text, media = {}) {
+  const result = await client.v2.tweet(text, media);
   return result.data;
 }
 
-async function postThread(client, parts) {
+async function postThread(client, parts, media = {}) {
   const results = [];
 
-  const first = await client.v2.tweet(parts[0]);
+  const first = await client.v2.tweet(parts[0], media);
   results.push(first.data);
 
   let lastId = first.data.id;
@@ -94,6 +95,7 @@ async function main() {
   const textCol = headerRow.indexOf("投稿文");
   const idCol = headerRow.indexOf("ID");
   const threadsTextCol = headerRow.indexOf("Threads文");
+  const imageCol = headerRow.indexOf("画像");
 
   const approved = [];
   for (let i = 1; i < rows.length; i++) {
@@ -138,15 +140,16 @@ async function main() {
       const remarks = [];
 
       // --- X 投稿 ---
+      const media = await buildMediaPayload(client, imageCol >= 0 ? row[imageCol] : "", remarks);
       let xLink;
       if (isThread) {
-        const results = await postThread(client, parts);
+        const results = await postThread(client, parts, media);
         const firstTweetId = results[0].id;
         xLink = `https://x.com/${HANDLE}/status/${firstTweetId}`;
         remarks.push(`スレッド ${results.length}件`);
         console.log(`  → X スレッド投稿成功（${results.length}ツイート）: ${xLink}`);
       } else {
-        const result = await postSingle(client, text);
+        const result = await postSingle(client, text, media);
         xLink = `https://x.com/${HANDLE}/status/${result.id}`;
         console.log(`  → X 投稿成功: ${xLink}`);
       }

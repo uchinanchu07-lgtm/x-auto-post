@@ -14,6 +14,7 @@
 import cron from "node-cron";
 import { TwitterApi } from "twitter-api-v2";
 import { readSheet, updateRange, SHEET_NAME } from "./lib/sheets.mjs";
+import { buildMediaPayload } from "./lib/x-media.mjs";
 import { postSingleToThreads, postThreadChainToThreads, buildThreadsUrl, getThreadsConfig } from "./lib/threads.mjs";
 import dotenv from "dotenv";
 import { join, dirname } from "path";
@@ -28,6 +29,8 @@ if (!HANDLE) {
   process.exit(1);
 }
 const THREAD_SEPARATOR = "---";
+// 500字に収まるスレッドは、Threads では1本にまとめる（返信の連鎖に要る権限が無いため）
+const THREADS_MAX_CHARS = 500;
 
 /**
  * スプシの投稿予定日時を JST として安全にパースする。
@@ -73,6 +76,7 @@ async function checkAndPost() {
   const textCol = headerRow.indexOf("投稿文");
   const idCol = headerRow.indexOf("ID");
   const threadsTextCol = headerRow.indexOf("Threads文");
+  const imageCol = headerRow.indexOf("画像");
 
   const client = getClient();
   let posted = 0;
@@ -104,9 +108,10 @@ async function checkAndPost() {
       const remarks = [];
 
       // --- X 投稿 ---
+      const media = await buildMediaPayload(client, imageCol >= 0 ? row[imageCol] : "", remarks);
       let firstTweetId;
       if (isThread) {
-        const first = await client.v2.tweet(parts[0]);
+        const first = await client.v2.tweet(parts[0], media);
         firstTweetId = first.data.id;
         let lastId = firstTweetId;
         for (let p = 1; p < parts.length; p++) {
@@ -116,7 +121,7 @@ async function checkAndPost() {
         }
         remarks.push(`スレッド ${parts.length}件`);
       } else {
-        const result = await client.v2.tweet(text);
+        const result = await client.v2.tweet(text, media);
         firstTweetId = result.data.id;
       }
 
@@ -137,12 +142,14 @@ async function checkAndPost() {
               ? row[threadsTextCol]
               : text;
           const threadsParts = threadsSource.split(THREAD_SEPARATOR).map((s) => s.trim()).filter((s) => s.length > 0);
-          const isThreadsThread = threadsParts.length > 1;
+          const joinedThreadsText = threadsParts.join("\n\n");
+          const isThreadsThread =
+            threadsParts.length > 1 && [...joinedThreadsText].length > THREADS_MAX_CHARS;
           let threadsPostId;
           if (isThreadsThread) {
             threadsPostId = await postThreadChainToThreads(threadsConfig.userId, threadsConfig.token, threadsParts);
           } else {
-            threadsPostId = await postSingleToThreads(threadsConfig.userId, threadsConfig.token, threadsSource);
+            threadsPostId = await postSingleToThreads(threadsConfig.userId, threadsConfig.token, joinedThreadsText);
           }
           const threadsLink = buildThreadsUrl(threadsConfig.handle, threadsPostId);
           remarks.push(`Threads: ${threadsLink}`);
